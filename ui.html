@@ -54,11 +54,47 @@
     border: 1px solid #e5e5e5;
     color: #333;
   }
+
+  .history-container {
+    margin-top: 16px;
+  }
+
+  .history-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #888;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 100px;
+    overflow-y: auto;
+  }
+
+  .history-item {
+    font-size: 12px;
+    padding: 6px;
+    background: #f5f5f5;
+    border-radius: 4px;
+    cursor: pointer;
+    color: #333;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .history-item:hover {
+    background: #e5e5e5;
+  }
 </style>
 
 <h2>Rename Layers From Children</h2>
 <div class="input-row">
-  <input id="template" type="text" value="{Card Cost}.content_{Card Title}.content"
+  <input id="template" type="text" value="{card-cost}.content_{card-name}.content"
     placeholder="e.g. {Card Cost}.content" />
 </div>
 <div class="actions">
@@ -66,7 +102,38 @@
   <button id="rename">Rename</button>
 </div>
 
+<div class="history-container">
+  <div class="history-title">Recent Templates</div>
+  <div class="history-list" id="history-list">
+    <!-- Rendered dynamically -->
+  </div>
+</div>
+
 <script>
+  window.onmessage = (event) => {
+    const msg = event.data.pluginMessage;
+    if (msg.type === 'init-history') {
+      const historyList = document.getElementById('history-list');
+      historyList.innerHTML = '';
+
+      const history = msg.history || [];
+      if (history.length === 0) {
+        historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
+      } else {
+        history.forEach(templateText => {
+          const div = document.createElement('div');
+          div.className = 'history-item';
+          div.textContent = templateText;
+          div.title = templateText;
+          div.onclick = () => {
+            document.getElementById('template').value = templateText;
+          };
+          historyList.appendChild(div);
+        });
+      }
+    }
+  };
+
   document.getElementById("rename").onclick = () => {
     const textbox = document.getElementById("template");
     const template = textbox.value;
