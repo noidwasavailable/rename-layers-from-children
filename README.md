@@ -2,6 +2,8 @@
 
 A Figma plugin that makes renaming multiple nested layers a breeze. If you have a complex component or group design (like a card, a list item, or a data row), you can use this plugin to automatically rename the parent layer using the data from its child layers.
 
+[Plugin in Figma Community](https://www.figma.com/community/plugin/1606660955724251235/rename-layers-from-children)
+
 ## Features
 - **Template-Based Renaming**: Construct flexible naming templates that pull text or layer names directly from a selection's descendants.
 - **PascalCase Auto-Formatting**: Extracted text content is automatically formatted into clean `PascalCase` formatting to keep your layer names tidy.
