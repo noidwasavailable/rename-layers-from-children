@@ -11,6 +11,14 @@
     margin-bottom: 12px;
   }
 
+  .description {
+    font-size: 12px;
+    color: #555;
+    margin-top: 0;
+    margin-bottom: 16px;
+    line-height: 1.4;
+  }
+
   .input-row {
     margin-bottom: 16px;
   }
@@ -93,6 +101,11 @@
 </style>
 
 <h2>Rename Layers From Children</h2>
+<p class="description">
+  Rename selected layers using their children's data. <br />
+  Use <code>{Layer Name}.content</code> to get a text layer's text in PascalCase.<br />
+  Use <code>{Layer Name}.layer</code> to get the layer's name.
+</p>
 <div class="input-row">
   <input id="template" type="text" value="{card-cost}.content_{card-name}.content"
     placeholder="e.g. {Card Cost}.content" />

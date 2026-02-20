@@ -1,40 +1,47 @@
-Below are the steps to get your plugin running. You can also find instructions at:
+# Rename Layers From Children
 
-  https://www.figma.com/plugin-docs/plugin-quickstart-guide/
+A Figma plugin that makes renaming multiple nested layers a breeze. If you have a complex component or group design (like a card, a list item, or a data row), you can use this plugin to automatically rename the parent layer using the data from its child layers.
 
-This plugin template uses Typescript and NPM, two standard tools in creating JavaScript applications.
+## Features
+- **Template-Based Renaming**: Construct flexible naming templates that pull text or layer names directly from a selection's descendants.
+- **PascalCase Auto-Formatting**: Extracted text content is automatically formatted into clean `PascalCase` formatting to keep your layer names tidy.
+- **History Storage**: Automatically remembers the last 5 templates you used in your document, saving time on repetitive renames.
 
-First, download Node.js which comes with NPM. This will allow you to install TypeScript and other
-libraries. You can find the download link here:
+## How to Use
 
-  https://nodejs.org/en/download/
+1. **Select** the root layers you want to rename (e.g., `MyCard1`, `MyCard2`).
+2. **Run** the plugin from `Plugins > Development > Rename-Layers-From-Children`.
+3. **Enter** your naming template into the text box.
+4. **Click Rename**.
 
-Next, install TypeScript using the command:
+### The Templating Language
 
-  npm install -g typescript
+The templating language relies on tags formatted as `{Layer Name}.property`. 
 
-Finally, in the directory of your plugin, get the latest type definitions for the plugin API by running:
+- `{Layer Name}` refers to the exact name of the child element you want to target (it must exist somewhere within the selected root layer).
+- `.property` defines what information to extract from that layer.
 
-  npm install --save-dev @figma/plugin-typings
+#### Properties
+- `.content`: Extracts the actual text content of a `TEXT` node and converts it to PascalCase. (e.g. "marauder king" becomes "MarauderKing").
+- `.layer`: Extracts the name of the layer itself.
 
-If you are familiar with JavaScript, TypeScript will look very familiar. In fact, valid JavaScript code
-is already valid Typescript code.
+#### Example
 
-TypeScript adds type annotations to variables. This allows code editors such as Visual Studio Code
-to provide information about the Figma API while you are writing code, as well as help catch bugs
-you previously didn't notice.
+Imagine you have a selection of Framed components with the following structure:
+```
+MyCard [Frame]
+  - Card Layout [Frame]
+    - Card Cost [Text] -> content is "7"
+    - Card Title [Text] -> content is "marauder king"
+```
 
-For more information, visit https://www.typescriptlang.org/
+If you apply the template `{Card Cost}.content_{Card Title}.content` to your selection, the `MyCard` frame will be renamed to **`7_MarauderKing`**.
 
-Using TypeScript requires a compiler to convert TypeScript (code.ts) into JavaScript (code.js)
-for the browser to run.
+If you apply `{Card Cost}.layer`, the frame will be renamed to **`Card Cost`**. 
 
-We recommend writing TypeScript code using Visual Studio code:
+## To Develop Locally
 
-1. Download Visual Studio Code if you haven't already: https://code.visualstudio.com/.
-2. Open this directory in Visual Studio Code.
-3. Compile TypeScript to JavaScript: Run the "Terminal > Run Build Task..." menu item,
-    then select "npm: watch". You will have to do this again every time
-    you reopen Visual Studio Code.
-
-That's it! Visual Studio Code will regenerate the JavaScript file every time you save.
+1. Clone this repository.
+2. Run `npm install`.
+3. Run `npm run watch` to compile the TypeScript files in watch mode.
+4. Open Figma, go to `Plugins > Development > Import plugin from manifest...` and select the `manifest.json` file in this directory.
