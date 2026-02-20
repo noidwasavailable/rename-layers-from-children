@@ -1,37 +1,90 @@
-// This plugin will open a window to prompt the user to enter a number, and
-// it will then create that many rectangles on the screen.
+figma.showUI(__html__, { width: 320, height: 160 });
 
-// This file holds the main code for plugins. Code in this file has access to
-// the *figma document* via the figma global object.
-// You can access browser APIs in the <script> tag inside "ui.html" which has a
-// full browser environment (See https://www.figma.com/plugin-docs/how-plugins-run).
+function toPascalCase(str: string): string {
+  // Convert camelCase to words first using regex
+  const spaced = str.replace(/([a-z])([A-Z])/g, "$1 $2");
+  // Match only alphanumeric sequences as words
+  const words = spaced.match(/[a-zA-Z0-9]+/g) || [];
+  return words.map(word => {
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }).join('');
+}
 
-// This shows the HTML page in "ui.html".
-figma.showUI(__html__);
-
-// Calls to "parent.postMessage" from within the HTML page will trigger this
-// callback. The callback will be passed the "pluginMessage" property of the
-// posted message.
-figma.ui.onmessage =  (msg: {type: string, count: number}) => {
-  // One way of distinguishing between different types of messages sent from
-  // your HTML page is to use an object with a "type" property like this.
-  if (msg.type === 'create-shapes') {
-    // This plugin creates rectangles on the screen.
-    const numberOfRectangles = msg.count;
-
-    const nodes: SceneNode[] = [];
-    for (let i = 0; i < numberOfRectangles; i++) {
-      const rect = figma.createRectangle();
-      rect.x = i * 150;
-      rect.fills = [{ type: 'SOLID', color: { r: 1, g: 0.5, b: 0 } }];
-      figma.currentPage.appendChild(rect);
-      nodes.push(rect);
+figma.ui.onmessage = (msg: { type: string, template?: string }) => {
+  if (msg.type === 'rename-layers') {
+    const template = msg.template;
+    if (!template) {
+      figma.notify("Please enter a template.");
+      return;
     }
-    figma.currentPage.selection = nodes;
-    figma.viewport.scrollAndZoomIntoView(nodes);
+
+    const selection = figma.currentPage.selection;
+    if (selection.length === 0) {
+      figma.notify("Please select at least one layer.");
+      return;
+    }
+
+    // Extract all required layer names from the template
+    const regex = /\{([^}]+)\}\.(content|layer)/g;
+    let match;
+    const requiredLayers = new Set<string>();
+    while ((match = regex.exec(template)) !== null) {
+      requiredLayers.add(match[1]);
+    }
+
+    let modifiedCount = 0;
+
+    for (const node of selection) {
+      // We can only search for children in nodes that contain children (like FRAMES, GROUPS)
+      if (!('findAll' in node)) {
+        continue;
+      }
+
+      // Map to keep track of descendant nodes
+      const descendantsMap = new Map<string, SceneNode>();
+      const descendants = node.findAll(n => requiredLayers.has(n.name));
+      for (const d of descendants) {
+        if (!descendantsMap.has(d.name)) {
+          descendantsMap.set(d.name, d);
+        }
+      }
+
+      let allFound = true;
+      const newName = template.replace(/\{([^}]+)\}\.(content|layer)/g, (fullMatch, layerName, prop) => {
+        const childNode = descendantsMap.get(layerName);
+        if (!childNode) {
+          allFound = false;
+          return fullMatch;
+        }
+
+        if (prop === 'layer') {
+          return childNode.name;
+        } else if (prop === 'content') {
+          if (childNode.type === 'TEXT') {
+            return toPascalCase((childNode as TextNode).characters);
+          } else {
+            allFound = false;
+            return fullMatch;
+          }
+        }
+        return fullMatch;
+      });
+
+      if (allFound) {
+        node.name = newName;
+        modifiedCount++;
+      } else {
+        figma.notify(`Missing layer/content for node: ${node.name}`);
+      }
+    }
+
+    if (modifiedCount > 0) {
+      figma.notify(`Renamed ${modifiedCount} layers.`);
+    }
   }
 
-  // Make sure to close the plugin when you're done. Otherwise the plugin will
-  // keep running, which shows the cancel button at the bottom of the screen.
-  figma.closePlugin();
+  // Close plugin on Cancel or after a successful rename
+  if (msg.type === 'cancel' || msg.type === 'rename-layers') {
+    figma.closePlugin();
+  }
 };
