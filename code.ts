@@ -1,6 +1,6 @@
 const HISTORY_KEY = "renameLayersFromChildren"
 
-figma.showUI(__html__, { width: 320, height: 360 });
+figma.showUI(__html__, { width: 320, height: 440 });
 
 figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
   console.log(history)
