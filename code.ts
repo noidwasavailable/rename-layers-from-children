@@ -55,88 +55,62 @@ function applyCasing(str: string, casing: string): string {
   return str;
 }
 
-figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string }) => {
-  if (msg.type === 'cancel') {
-    figma.closePlugin();
-    return;
-  }
-
-  // msg.type is definitely `rename-layers`.
-  const template = msg.template;
-  const casing = msg.casing || 'PascalCase';
-  figma.root.setPluginData('casing', casing);
-  if (!template) {
-    figma.notify("Please enter a template.");
-    return;
-  }
-
-  const selection = figma.currentPage.selection;
-  if (selection.length === 0) {
-    figma.notify("Please select at least one layer.");
-    return;
-  }
-
-  // Extract all required layer names from the template
+function extractRequiredLayers(template: string): Set<string> {
   const regex = /\{([^}]+)\}\.(content|layer)/g;
   let match;
   const requiredLayers = new Set<string>();
   while ((match = regex.exec(template)) !== null) {
     requiredLayers.add(match[1]);
   }
+  return requiredLayers;
+}
 
-  let modifiedCount = 0;
+function buildDescendantsMap(node: SceneNode & ChildrenMixin, requiredLayers: Set<string>): Map<string, SceneNode> {
+  const descendantsMap = new Map<string, SceneNode>();
+  const descendants = node.findAll(n => requiredLayers.has(n.name));
+  for (const d of descendants) {
+    if (!descendantsMap.has(d.name)) {
+      descendantsMap.set(d.name, d);
+    }
+  }
+  return descendantsMap;
+}
 
-  for (const node of selection) {
-    // We can only search for children in nodes that contain children (like FRAMES, GROUPS)
-    if (!('findAll' in node)) {
-      continue;
+function renameNode(
+  node: SceneNode, 
+  template: string, 
+  descendantsMap: Map<string, SceneNode>, 
+  casing: string
+): boolean {
+  let allFound = true;
+  const newName = template.replace(/\{([^}]+)\}\.(content|layer)/g, (fullMatch, layerName, prop) => {
+    const childNode = descendantsMap.get(layerName);
+    if (!childNode) {
+      allFound = false;
+      return fullMatch;
     }
 
-    // Map to keep track of descendant nodes
-    const descendantsMap = new Map<string, SceneNode>();
-    const descendants = node.findAll(n => requiredLayers.has(n.name));
-    for (const d of descendants) {
-      if (!descendantsMap.has(d.name)) {
-        descendantsMap.set(d.name, d);
-      }
-    }
-
-    let allFound = true;
-    const newName = template.replace(/\{([^}]+)\}\.(content|layer)/g, (fullMatch, layerName, prop) => {
-      const childNode = descendantsMap.get(layerName);
-      if (!childNode) {
+    if (prop === 'layer') {
+      return childNode.name;
+    } else if (prop === 'content') {
+      if (childNode.type === 'TEXT') {
+        return applyCasing((childNode as TextNode).characters, casing);
+      } else {
         allFound = false;
         return fullMatch;
       }
-
-      if (prop === 'layer') {
-        return childNode.name;
-      } else if (prop === 'content') {
-        if (childNode.type === 'TEXT') {
-          return applyCasing((childNode as TextNode).characters, casing);
-        } else {
-          allFound = false;
-          return fullMatch;
-        }
-      }
-      return fullMatch;
-    });
-
-    if (allFound) {
-      node.name = newName;
-      modifiedCount++;
-    } else {
-      figma.notify(`Missing layer/content for node: ${node.name}`);
     }
+    return fullMatch;
+  });
+
+  if (allFound) {
+    node.name = newName;
+    return true;
   }
+  return false;
+}
 
-  if (modifiedCount === 0) {
-    figma.closePlugin();
-    return;
-  }
-
-  figma.notify(`Renamed ${modifiedCount} layers.`);
-
+function saveHistory(template: string, casing: string) {
   figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
     let newHistory = Array.isArray(history) ? history : [];
     newHistory = newHistory.filter(h => {
@@ -151,5 +125,51 @@ figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string })
       figma.closePlugin();
     });
   });
+}
 
+figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string }) => {
+  if (msg.type === 'cancel') {
+    figma.closePlugin();
+    return;
+  }
+
+  // msg.type is definitely `rename-layers`.
+  const template = msg.template;
+  const casing = msg.casing || 'PascalCase';
+  figma.root.setPluginData('casing', casing);
+  
+  if (!template) {
+    figma.notify("Please enter a template.");
+    return;
+  }
+
+  const selection = figma.currentPage.selection;
+  if (selection.length === 0) {
+    figma.notify("Please select at least one layer.");
+    return;
+  }
+
+  const requiredLayers = extractRequiredLayers(template);
+  let modifiedCount = 0;
+
+  for (const node of selection) {
+    if (!('findAll' in node)) continue;
+
+    const descendantsMap = buildDescendantsMap(node, requiredLayers);
+    const success = renameNode(node, template, descendantsMap, casing);
+    
+    if (success) {
+      modifiedCount++;
+    } else {
+      figma.notify(`Missing layer/content for node: ${node.name}`);
+    }
+  }
+
+  if (modifiedCount === 0) {
+    figma.closePlugin();
+    return;
+  }
+
+  figma.notify(`Renamed ${modifiedCount} layers.`);
+  saveHistory(template, casing);
 };

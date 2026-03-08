@@ -180,6 +180,16 @@
     background: #e5e5e5;
   }
 
+  .history-badge {
+    background: #e5e5e5;
+    color: #555;
+    padding: 2px 4px;
+    border-radius: 3px;
+    font-size: 12px;
+    margin-right: 6px;
+    flex-shrink: 0;
+  }
+
   .segmented-control {
     display: flex;
     background: #f5f5f5;
@@ -335,15 +345,7 @@
     });
   }
 
-  function checkAutocomplete() {
-    const sel = window.getSelection();
-    if (!sel.rangeCount) {
-      autocompleteEl.style.display = 'none';
-      return;
-    }
-    const textBeforeCursor = templateEl.textContent.substring(0, getCaretOffset(templateEl));
-
-    // Check for property autocomplete: "}.c"
+  function handlePropertyAutocomplete(textBeforeCursor) {
     const propMatch = textBeforeCursor.match(/\}(\.[a-z]*)$/i);
     if (propMatch) {
       autocompleteMode = 'property';
@@ -358,11 +360,13 @@
             `).join('');
         autocompleteEl.style.display = 'block';
         autocompleteIndex = 0;
-        return;
+        return true;
       }
     }
+    return false;
+  }
 
-    // Check for layer autocomplete: "{La"
+  function handleLayerAutocomplete(textBeforeCursor) {
     const layerMatch = textBeforeCursor.match(/\{([^}]*)$/i);
     if (layerMatch) {
       autocompleteMode = 'layer';
@@ -385,11 +389,48 @@
             `).join('');
         autocompleteEl.style.display = 'block';
         autocompleteIndex = 0;
-        return;
+        return true;
       }
     }
+    return false;
+  }
+
+  function checkAutocomplete() {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) {
+      autocompleteEl.style.display = 'none';
+      return;
+    }
+    const textBeforeCursor = templateEl.textContent.substring(0, getCaretOffset(templateEl));
+
+    if (handlePropertyAutocomplete(textBeforeCursor)) return;
+    if (handleLayerAutocomplete(textBeforeCursor)) return;
 
     autocompleteEl.style.display = 'none';
+  }
+
+  function insertProperty(value, before, after, caretOffset) {
+    const match = before.match(/\.[a-z]*$/i);
+    if (match) {
+      const replaceStart = caretOffset - match[0].length;
+      templateEl.textContent = before.substring(0, replaceStart) + '.' + value + after;
+      setCaretPosition(templateEl, replaceStart + value.length + 1);
+      highlightTemplate();
+      autocompleteEl.style.display = 'none';
+    }
+  }
+
+  function insertLayer(value, before, after, caretOffset) {
+    const match = before.match(/\{([^}]*)$/i);
+    if (match) {
+      const replaceStart = caretOffset - match[0].length;
+      // insert formatted template: {LayerName}.
+      templateEl.textContent = before.substring(0, replaceStart) + '{' + value + '}.' + after;
+      setCaretPosition(templateEl, replaceStart + 1 + value.length + 2); // after the dot
+      highlightTemplate();
+      // Manually keep showing autocomplete for properties now
+      checkAutocomplete();
+    }
   }
 
   function insertAutocomplete(value) {
@@ -400,25 +441,9 @@
     const after = text.substring(caretOffset);
 
     if (autocompleteMode === 'property') {
-      const match = before.match(/\.[a-z]*$/i);
-      if (match) {
-        const replaceStart = caretOffset - match[0].length;
-        templateEl.textContent = text.substring(0, replaceStart) + '.' + value + after;
-        setCaretPosition(templateEl, replaceStart + value.length + 1);
-        highlightTemplate();
-        autocompleteEl.style.display = 'none';
-      }
+      insertProperty(value, before, after, caretOffset);
     } else if (autocompleteMode === 'layer') {
-      const match = before.match(/\{([^}]*)$/i);
-      if (match) {
-        const replaceStart = caretOffset - match[0].length;
-        // insert formatted template: {LayerName}.
-        templateEl.textContent = text.substring(0, replaceStart) + '{' + value + '}.' + after;
-        setCaretPosition(templateEl, replaceStart + 1 + value.length + 2); // after the dot
-        highlightTemplate();
-        // Manually keep showing autocomplete for properties now
-        checkAutocomplete();
-      }
+      insertLayer(value, before, after, caretOffset);
     }
   }
 
@@ -493,63 +518,61 @@
       }
 
       availableLayers = msg.availableLayers || [];
-
-      const historyList = document.getElementById('history-list');
-      historyList.innerHTML = '';
-
-      const history = msg.history || [];
-      if (history.length === 0) {
-        historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
-        if (templateEl.textContent === '') {
-          templateEl.textContent = '{card-cost}.content_{card-name}.content';
-          highlightTemplate();
-        }
-      } else {
-        history.forEach((item, index) => {
-          const templateText = typeof item === 'string' ? item : item.template;
-          const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
-
-          if (index === 0 && templateEl.textContent === '') {
-            templateEl.textContent = templateText;
-            highlightTemplate();
-          }
-
-          const div = document.createElement('div');
-          div.className = 'history-item';
-
-          const badge = document.createElement('span');
-          badge.style.background = '#e5e5e5';
-          badge.style.color = '#555';
-          badge.style.padding = '2px 4px';
-          badge.style.borderRadius = '3px';
-          badge.style.fontSize = '12px';
-          badge.style.marginRight = '6px';
-          badge.style.flexShrink = '0';
-          badge.textContent = casingValue;
-
-          const textSpan = document.createElement('span');
-          textSpan.textContent = templateText;
-          textSpan.style.whiteSpace = 'nowrap';
-          textSpan.style.overflow = 'hidden';
-          textSpan.style.textOverflow = 'ellipsis';
-
-          div.appendChild(badge);
-          div.appendChild(textSpan);
-          div.title = `${templateText} (${casingValue})`;
-
-          div.onclick = () => {
-            templateEl.textContent = templateText;
-            highlightTemplate();
-            setCasingRadio(casingValue);
-          };
-          historyList.appendChild(div);
-        });
-      }
+      
+      renderHistoryList(msg.history || []);
 
       templateEl.focus();
       setCaretPosition(templateEl, templateEl.textContent.length);
     }
   };
+
+  function renderHistoryList(history) {
+    const historyList = document.getElementById('history-list');
+    historyList.innerHTML = '';
+
+    if (history.length === 0) {
+      historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
+      if (templateEl.textContent === '') {
+        templateEl.textContent = '{card-cost}.content_{card-name}.content';
+        highlightTemplate();
+      }
+      return;
+    } 
+    
+    history.forEach((item, index) => {
+      const templateText = typeof item === 'string' ? item : item.template;
+      const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
+
+      if (index === 0 && templateEl.textContent === '') {
+        templateEl.textContent = templateText;
+        highlightTemplate();
+      }
+
+      const div = document.createElement('div');
+      div.className = 'history-item';
+
+      const badge = document.createElement('span');
+      badge.className = 'history-badge';
+      badge.textContent = casingValue;
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = templateText;
+      textSpan.style.whiteSpace = 'nowrap';
+      textSpan.style.overflow = 'hidden';
+      textSpan.style.textOverflow = 'ellipsis';
+
+      div.appendChild(badge);
+      div.appendChild(textSpan);
+      div.title = `${templateText} (${casingValue})`;
+
+      div.onclick = () => {
+        templateEl.textContent = templateText;
+        highlightTemplate();
+        setCasingRadio(casingValue);
+      };
+      historyList.appendChild(div);
+    });
+  }
 
   document.getElementById("rename").onclick = () => {
     const template = templateEl.textContent;
