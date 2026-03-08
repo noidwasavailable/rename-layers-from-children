@@ -23,20 +23,73 @@
     margin-bottom: 16px;
   }
 
-  input[type="text"] {
+  #template {
     width: 100%;
     padding: 8px;
     border: 1px solid #e5e5e5;
     border-radius: 4px;
     box-sizing: border-box;
     font-size: 13px;
-
     font-family: "SFMono-Regular", Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
-  }
-
-  input[type="text"]:focus {
+    background: white;
+    min-height: 35px;
+    word-break: break-all;
+    white-space: pre-wrap;
     outline: none;
+  }
+  
+  #template:empty:before {
+    content: attr(placeholder);
+    color: #aaa;
+    pointer-events: none;
+    display: block;
+  }
+  
+  #template:focus {
     border-color: #18A0FB;
+  }
+  
+  .hl-bracket { color: #888; }
+  .hl-layer { color: #18A0FB; font-weight: 500; }
+  .hl-prop { color: #8B5CF6; font-weight: 500; }
+  
+  .autocomplete-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid #e5e5e5;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    z-index: 10;
+    margin-top: 4px;
+    overflow: hidden;
+  }
+  
+  .autocomplete-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: "SFMono-Regular", Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
+    cursor: pointer;
+    color: #333;
+    display: flex;
+    justify-content: space-between;
+  }
+  
+  .autocomplete-item:hover, .autocomplete-item.selected {
+    background: #18A0FB;
+    color: white;
+  }
+  
+  .autocomplete-item.selected .autocomplete-desc, .autocomplete-item:hover .autocomplete-desc {
+    color: rgba(255,255,255,0.8);
+  }
+  
+  .autocomplete-desc {
+    color: #888;
+    font-size: 11px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
 
   .actions {
@@ -143,9 +196,9 @@
   Use <code>{Layer Name}.content</code> to get a text layer's text.<br />
   Use <code>{Layer Name}.layer</code> to get the layer's name.
 </p>
-<div class="input-row">
-  <input id="template" type="text" value="{card-cost}.content_{card-name}.content"
-    placeholder="e.g. {Card Cost}.content" />
+<div class="input-row" style="position: relative;">
+  <div id="template" contenteditable="true" placeholder="e.g. {Card Cost}.content" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
+  <div id="autocomplete" class="autocomplete-dropdown" style="display: none;"></div>
 </div>
 
 <div class="input-row">
@@ -182,6 +235,170 @@
 </div>
 
 <script>
+  const templateEl = document.getElementById("template");
+  const autocompleteEl = document.getElementById("autocomplete");
+  let dropdownOptions = ['content', 'layer'];
+  let autocompleteIndex = 0;
+
+  function getCaretOffset(el) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return 0;
+    const range = sel.getRangeAt(0);
+    const preCaretRange = range.cloneRange();
+    preCaretRange.selectNodeContents(el);
+    preCaretRange.setEnd(range.endContainer, range.endOffset);
+    return preCaretRange.toString().length;
+  }
+
+  function setCaretPosition(el, pos) {
+    const sel = window.getSelection();
+    if (el.textContent.length === 0) {
+      sel.collapse(el, 0);
+      return;
+    }
+    
+    let charIndex = 0;
+    const range = document.createRange();
+    range.setStart(el, 0);
+    range.collapse(true);
+    let nodeStack = [el], node, foundStart = false, stop = false;
+
+    while (!stop && (node = nodeStack.pop())) {
+      if (node.nodeType == 3) { // TEXT_NODE
+        const nextCharIndex = charIndex + node.length;
+        if (!foundStart && pos >= charIndex && pos <= nextCharIndex) {
+          range.setStart(node, pos - charIndex);
+          foundStart = true;
+          range.setEnd(node, pos - charIndex);
+          stop = true;
+        }
+        charIndex = nextCharIndex;
+      } else {
+        let i = node.childNodes.length;
+        while (i--) nodeStack.push(node.childNodes[i]);
+      }
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function highlightTemplate() {
+    const caretOffset = getCaretOffset(templateEl);
+    const text = templateEl.textContent;
+    
+    let html = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    
+    html = html.replace(/\{([^}]+)\}/g, '<span class="hl-bracket">{</span><span class="hl-layer">$1</span><span class="hl-bracket">}</span>');
+    html = html.replace(/\.(content|layer)\b/gi, '<span class="hl-prop">.$1</span>');
+
+    templateEl.innerHTML = html;
+    setCaretPosition(templateEl, caretOffset);
+  }
+
+  function updateAutocompleteUI() {
+    const items = autocompleteEl.querySelectorAll('.autocomplete-item');
+    items.forEach((item, index) => {
+      if (index === autocompleteIndex) item.classList.add('selected');
+      else item.classList.remove('selected');
+    });
+  }
+
+  function checkAutocomplete() {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) {
+        autocompleteEl.style.display = 'none';
+        return;
+    }
+    const textBeforeCursor = templateEl.textContent.substring(0, getCaretOffset(templateEl));
+    const match = textBeforeCursor.match(/\}(\.[a-z]*)$/i);
+    
+    if (match) {
+        const currentPrefix = match[1].substring(1).toLowerCase();
+        const filtered = dropdownOptions.filter(o => o.startsWith(currentPrefix));
+        
+        if (filtered.length > 0) {
+            autocompleteEl.innerHTML = filtered.map((opt, i) => `
+                <div class="autocomplete-item ${i===0?'selected':''}" data-value="${opt}">
+                    ${opt} <span class="autocomplete-desc">- ${opt==='content'?'Text string':'Layer name'}</span>
+                </div>
+            `).join('');
+            autocompleteEl.style.display = 'block';
+            autocompleteIndex = 0;
+            return;
+        }
+    }
+    autocompleteEl.style.display = 'none';
+  }
+
+  function insertAutocomplete(value) {
+     const text = templateEl.textContent;
+     const caretOffset = getCaretOffset(templateEl);
+
+     const before = text.substring(0, caretOffset);
+     const after = text.substring(caretOffset);
+     
+     const match = before.match(/\.[a-z]*$/i);
+     if (match) {
+        const replaceStart = caretOffset - match[0].length;
+        templateEl.textContent = text.substring(0, replaceStart) + '.' + value + after;
+        setCaretPosition(templateEl, replaceStart + value.length + 1);
+        highlightTemplate();
+        autocompleteEl.style.display = 'none';
+     }
+  }
+
+  templateEl.addEventListener('input', () => {
+     highlightTemplate();
+     checkAutocomplete();
+  });
+
+  templateEl.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.originalEvent || e).clipboardData.getData('text/plain');
+    document.execCommand('insertText', false, text);
+  });
+
+  autocompleteEl.addEventListener('mousedown', (e) => {
+    const item = e.target.closest('.autocomplete-item');
+    if (item) {
+        e.preventDefault();
+        insertAutocomplete(item.dataset.value);
+    }
+  });
+
+  templateEl.addEventListener('keydown', (e) => {
+     if (autocompleteEl.style.display === 'block') {
+         const items = autocompleteEl.querySelectorAll('.autocomplete-item');
+         if (e.key === 'ArrowDown') {
+             e.preventDefault();
+             autocompleteIndex = (autocompleteIndex + 1) % items.length;
+             updateAutocompleteUI();
+             return;
+         } else if (e.key === 'ArrowUp') {
+             e.preventDefault();
+             autocompleteIndex = (autocompleteIndex - 1 + items.length) % items.length;
+             updateAutocompleteUI();
+             return;
+         } else if (e.key === 'Enter' || e.key === 'Tab') {
+             e.preventDefault();
+             const selected = items[autocompleteIndex];
+             if (selected) insertAutocomplete(selected.dataset.value);
+             return;
+         } else if (e.key === 'Escape') {
+             autocompleteEl.style.display = 'none';
+             return;
+         }
+     }
+     
+     if (e.key === 'Enter') {
+         e.preventDefault();
+         document.getElementById("rename").click();
+     }
+  });
+
   function setCasingRadio(casingValue) {
     const radio = document.querySelector(`input[name="casing"][value="${casingValue}"]`);
     if (radio) radio.checked = true;
@@ -200,10 +417,19 @@
       const history = msg.history || [];
       if (history.length === 0) {
         historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
+        if (templateEl.textContent === '') {
+          templateEl.textContent = '{card-cost}.content_{card-name}.content';
+          highlightTemplate();
+        }
       } else {
-        history.forEach(item => {
+        history.forEach((item, index) => {
           const templateText = typeof item === 'string' ? item : item.template;
           const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
+          
+          if (index === 0 && templateEl.textContent === '') {
+            templateEl.textContent = templateText;
+            highlightTemplate();
+          }
 
           const div = document.createElement('div');
           div.className = 'history-item';
@@ -229,18 +455,21 @@
           div.title = `${templateText} (${casingValue})`;
 
           div.onclick = () => {
-            document.getElementById('template').value = templateText;
+            templateEl.textContent = templateText;
+            highlightTemplate();
             setCasingRadio(casingValue);
           };
           historyList.appendChild(div);
         });
       }
+      
+      templateEl.focus();
+      setCaretPosition(templateEl, templateEl.textContent.length);
     }
   };
 
   document.getElementById("rename").onclick = () => {
-    const textbox = document.getElementById("template");
-    const template = textbox.value;
+    const template = templateEl.textContent;
     const casingNode = document.querySelector('input[name="casing"]:checked');
     const casing = casingNode ? casingNode.value : 'PascalCase';
 
