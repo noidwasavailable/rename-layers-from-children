@@ -23,20 +23,99 @@
     margin-bottom: 16px;
   }
 
-  input[type="text"] {
+  #template {
     width: 100%;
     padding: 8px;
     border: 1px solid #e5e5e5;
     border-radius: 4px;
     box-sizing: border-box;
     font-size: 13px;
-
     font-family: "SFMono-Regular", Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
+    background: white;
+    min-height: 35px;
+    word-break: break-all;
+    white-space: pre-wrap;
+    outline: none;
   }
 
-  input[type="text"]:focus {
-    outline: none;
+  #template:empty:before {
+    content: attr(placeholder);
+    color: #aaa;
+    pointer-events: none;
+    display: block;
+  }
+
+  #template:focus {
     border-color: #18A0FB;
+  }
+
+  .hl-bracket {
+    color: #888;
+  }
+
+  .hl-layer {
+    color: #18A0FB;
+    font-weight: 500;
+  }
+
+  .hl-prop {
+    color: #8B5CF6;
+    font-weight: 500;
+  }
+
+  .autocomplete-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid #e5e5e5;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    z-index: 10;
+    margin-top: 4px;
+    overflow: hidden;
+  }
+
+  .autocomplete-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: "SFMono-Regular", Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
+    cursor: pointer;
+    color: #333;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .autocomplete-item:hover,
+  .autocomplete-item.selected {
+    background: #18A0FB;
+    color: white;
+  }
+
+  .autocomplete-item.selected .autocomplete-desc,
+  .autocomplete-item:hover .autocomplete-desc {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .autocomplete-desc {
+    color: #888;
+    font-size: 11px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  .autocomplete-desc.text-layer {
+    color: #8B5CF6;
+    font-weight: 500;
+  }
+
+  .autocomplete-name.text-layer {
+    font-weight: 600;
+  }
+
+  .autocomplete-item.selected .autocomplete-desc.text-layer,
+  .autocomplete-item:hover .autocomplete-desc.text-layer {
+    color: #fff;
   }
 
   .actions {
@@ -101,6 +180,16 @@
     background: #e5e5e5;
   }
 
+  .history-badge {
+    background: #e5e5e5;
+    color: #555;
+    padding: 2px 4px;
+    border-radius: 3px;
+    font-size: 12px;
+    margin-right: 6px;
+    flex-shrink: 0;
+  }
+
   .segmented-control {
     display: flex;
     background: #f5f5f5;
@@ -143,9 +232,10 @@
   Use <code>{Layer Name}.content</code> to get a text layer's text.<br />
   Use <code>{Layer Name}.layer</code> to get the layer's name.
 </p>
-<div class="input-row">
-  <input id="template" type="text" value="{card-cost}.content_{card-name}.content"
-    placeholder="e.g. {Card Cost}.content" />
+<div class="input-row" style="position: relative;">
+  <div id="template" contenteditable="true" placeholder="e.g. {Card Cost}.content" spellcheck="false" autocomplete="off"
+    autocorrect="off" autocapitalize="off"></div>
+  <div id="autocomplete" class="autocomplete-dropdown" style="display: none;"></div>
 </div>
 
 <div class="input-row">
@@ -178,10 +268,234 @@
 </div>
 
 <div class="version-declaration">
-  v0.3
+  v0.4
 </div>
 
 <script>
+  const templateEl = document.getElementById("template");
+  const autocompleteEl = document.getElementById("autocomplete");
+  let dropdownOptions = ['content', 'layer'];
+  let availableLayers = []; // format: {name: 'Layer', type: 'TEXT'}
+  let autocompleteIndex = 0;
+  let autocompleteMode = 'property'; // 'property' or 'layer'
+
+  function getCaretOffset(el) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return 0;
+    const range = sel.getRangeAt(0);
+    const preCaretRange = range.cloneRange();
+    preCaretRange.selectNodeContents(el);
+    preCaretRange.setEnd(range.endContainer, range.endOffset);
+    return preCaretRange.toString().length;
+  }
+
+  function setCaretPosition(el, pos) {
+    const sel = window.getSelection();
+    if (el.textContent.length === 0) {
+      sel.collapse(el, 0);
+      return;
+    }
+
+    let charIndex = 0;
+    const range = document.createRange();
+    range.setStart(el, 0);
+    range.collapse(true);
+    let nodeStack = [el], node, foundStart = false, stop = false;
+
+    while (!stop && (node = nodeStack.pop())) {
+      if (node.nodeType == 3) { // TEXT_NODE
+        const nextCharIndex = charIndex + node.length;
+        if (!foundStart && pos >= charIndex && pos <= nextCharIndex) {
+          range.setStart(node, pos - charIndex);
+          foundStart = true;
+          range.setEnd(node, pos - charIndex);
+          stop = true;
+        }
+        charIndex = nextCharIndex;
+      } else {
+        let i = node.childNodes.length;
+        while (i--) nodeStack.push(node.childNodes[i]);
+      }
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function highlightTemplate() {
+    const caretOffset = getCaretOffset(templateEl);
+    const text = templateEl.textContent;
+
+    let html = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    html = html.replace(/\{([^}]+)\}/g, '<span class="hl-bracket">{</span><span class="hl-layer">$1</span><span class="hl-bracket">}</span>');
+    html = html.replace(/\.(content|layer)/gi, '<span class="hl-prop">.$1</span>');
+
+    templateEl.innerHTML = html;
+    setCaretPosition(templateEl, caretOffset);
+  }
+
+  function updateAutocompleteUI() {
+    const items = autocompleteEl.querySelectorAll('.autocomplete-item');
+    items.forEach((item, index) => {
+      if (index === autocompleteIndex) item.classList.add('selected');
+      else item.classList.remove('selected');
+    });
+  }
+
+  function handlePropertyAutocomplete(textBeforeCursor) {
+    const propMatch = textBeforeCursor.match(/\}(\.[a-z]*)$/i);
+    if (propMatch) {
+      autocompleteMode = 'property';
+      const currentPrefix = propMatch[1].substring(1).toLowerCase();
+      const filtered = dropdownOptions.filter(o => o.startsWith(currentPrefix));
+
+      if (filtered.length > 0) {
+        autocompleteEl.innerHTML = filtered.map((opt, i) => `
+                <div class="autocomplete-item ${i === 0 ? 'selected' : ''}" data-value="${opt}">
+                    ${opt} <span class="autocomplete-desc">- ${opt === 'content' ? 'Text string' : 'Layer name'}</span>
+                </div>
+            `).join('');
+        autocompleteEl.style.display = 'block';
+        autocompleteIndex = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function handleLayerAutocomplete(textBeforeCursor) {
+    const layerMatch = textBeforeCursor.match(/\{([^}]*)$/i);
+    if (layerMatch) {
+      autocompleteMode = 'layer';
+      const currentSearch = layerMatch[1].toLowerCase();
+      let filteredLayers = availableLayers.filter(l => l.name.toLowerCase().includes(currentSearch));
+
+      // Sort TEXT layers to the top
+      filteredLayers.sort((a, b) => {
+        if (a.type === 'TEXT' && b.type !== 'TEXT') return -1;
+        if (a.type !== 'TEXT' && b.type === 'TEXT') return 1;
+        return 0; // maintain original order for others
+      });
+
+      if (filteredLayers.length > 0) {
+        autocompleteEl.innerHTML = filteredLayers.map((layer, i) => `
+                <div class="autocomplete-item ${i === 0 ? 'selected' : ''}" data-value="${layer.name}">
+                    <span class="autocomplete-name ${layer.type === 'TEXT' ? 'text-layer' : ''}">${layer.name}</span>
+                    <span class="autocomplete-desc ${layer.type === 'TEXT' ? 'text-layer' : ''}">${layer.type}</span>
+                </div>
+            `).join('');
+        autocompleteEl.style.display = 'block';
+        autocompleteIndex = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function checkAutocomplete() {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) {
+      autocompleteEl.style.display = 'none';
+      return;
+    }
+    const textBeforeCursor = templateEl.textContent.substring(0, getCaretOffset(templateEl));
+
+    if (handlePropertyAutocomplete(textBeforeCursor)) return;
+    if (handleLayerAutocomplete(textBeforeCursor)) return;
+
+    autocompleteEl.style.display = 'none';
+  }
+
+  function insertProperty(value, before, after, caretOffset) {
+    const match = before.match(/\.[a-z]*$/i);
+    if (match) {
+      const replaceStart = caretOffset - match[0].length;
+      templateEl.textContent = before.substring(0, replaceStart) + '.' + value + after;
+      setCaretPosition(templateEl, replaceStart + value.length + 1);
+      highlightTemplate();
+      autocompleteEl.style.display = 'none';
+    }
+  }
+
+  function insertLayer(value, before, after, caretOffset) {
+    const match = before.match(/\{([^}]*)$/i);
+    if (match) {
+      const replaceStart = caretOffset - match[0].length;
+      // insert formatted template: {LayerName}.
+      templateEl.textContent = before.substring(0, replaceStart) + '{' + value + '}.' + after;
+      setCaretPosition(templateEl, replaceStart + 1 + value.length + 2); // after the dot
+      highlightTemplate();
+      // Manually keep showing autocomplete for properties now
+      checkAutocomplete();
+    }
+  }
+
+  function insertAutocomplete(value) {
+    const text = templateEl.textContent;
+    const caretOffset = getCaretOffset(templateEl);
+
+    const before = text.substring(0, caretOffset);
+    const after = text.substring(caretOffset);
+
+    if (autocompleteMode === 'property') {
+      insertProperty(value, before, after, caretOffset);
+    } else if (autocompleteMode === 'layer') {
+      insertLayer(value, before, after, caretOffset);
+    }
+  }
+
+  templateEl.addEventListener('input', () => {
+    highlightTemplate();
+    checkAutocomplete();
+  });
+
+  templateEl.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.originalEvent || e).clipboardData.getData('text/plain');
+    document.execCommand('insertText', false, text);
+  });
+
+  autocompleteEl.addEventListener('mousedown', (e) => {
+    const item = e.target.closest('.autocomplete-item');
+    if (item) {
+      e.preventDefault();
+      insertAutocomplete(item.dataset.value);
+    }
+  });
+
+  templateEl.addEventListener('keydown', (e) => {
+    if (autocompleteEl.style.display === 'block') {
+      const items = autocompleteEl.querySelectorAll('.autocomplete-item');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        autocompleteIndex = (autocompleteIndex + 1) % items.length;
+        updateAutocompleteUI();
+        return;
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        autocompleteIndex = (autocompleteIndex - 1 + items.length) % items.length;
+        updateAutocompleteUI();
+        return;
+      } else if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const selected = items[autocompleteIndex];
+        if (selected) insertAutocomplete(selected.dataset.value);
+        return;
+      } else if (e.key === 'Escape') {
+        autocompleteEl.style.display = 'none';
+        return;
+      }
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById("rename").click();
+    }
+  });
+
   function setCasingRadio(casingValue) {
     const radio = document.querySelector(`input[name="casing"][value="${casingValue}"]`);
     if (radio) radio.checked = true;
@@ -189,58 +503,79 @@
 
   window.onmessage = (event) => {
     const msg = event.data.pluginMessage;
+
+    if (msg.type === 'update-layers') {
+      availableLayers = msg.availableLayers || [];
+      // if user is currently typing layer name, update dropdown items
+      if (autocompleteMode === 'layer' && autocompleteEl.style.display === 'block') {
+        checkAutocomplete();
+      }
+    }
+
     if (msg.type === 'init') {
       if (msg.casing) {
         setCasingRadio(msg.casing);
       }
 
-      const historyList = document.getElementById('history-list');
-      historyList.innerHTML = '';
+      availableLayers = msg.availableLayers || [];
+      
+      renderHistoryList(msg.history || []);
 
-      const history = msg.history || [];
-      if (history.length === 0) {
-        historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
-      } else {
-        history.forEach(item => {
-          const templateText = typeof item === 'string' ? item : item.template;
-          const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
-
-          const div = document.createElement('div');
-          div.className = 'history-item';
-
-          const badge = document.createElement('span');
-          badge.style.background = '#e5e5e5';
-          badge.style.color = '#555';
-          badge.style.padding = '2px 4px';
-          badge.style.borderRadius = '3px';
-          badge.style.fontSize = '12px';
-          badge.style.marginRight = '6px';
-          badge.style.flexShrink = '0';
-          badge.textContent = casingValue;
-
-          const textSpan = document.createElement('span');
-          textSpan.textContent = templateText;
-          textSpan.style.whiteSpace = 'nowrap';
-          textSpan.style.overflow = 'hidden';
-          textSpan.style.textOverflow = 'ellipsis';
-
-          div.appendChild(badge);
-          div.appendChild(textSpan);
-          div.title = `${templateText} (${casingValue})`;
-
-          div.onclick = () => {
-            document.getElementById('template').value = templateText;
-            setCasingRadio(casingValue);
-          };
-          historyList.appendChild(div);
-        });
-      }
+      templateEl.focus();
+      setCaretPosition(templateEl, templateEl.textContent.length);
     }
   };
 
+  function renderHistoryList(history) {
+    const historyList = document.getElementById('history-list');
+    historyList.innerHTML = '';
+
+    if (history.length === 0) {
+      historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
+      if (templateEl.textContent === '') {
+        templateEl.textContent = '{card-cost}.content_{card-name}.content';
+        highlightTemplate();
+      }
+      return;
+    } 
+    
+    history.forEach((item, index) => {
+      const templateText = typeof item === 'string' ? item : item.template;
+      const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
+
+      if (index === 0 && templateEl.textContent === '') {
+        templateEl.textContent = templateText;
+        highlightTemplate();
+      }
+
+      const div = document.createElement('div');
+      div.className = 'history-item';
+
+      const badge = document.createElement('span');
+      badge.className = 'history-badge';
+      badge.textContent = casingValue;
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = templateText;
+      textSpan.style.whiteSpace = 'nowrap';
+      textSpan.style.overflow = 'hidden';
+      textSpan.style.textOverflow = 'ellipsis';
+
+      div.appendChild(badge);
+      div.appendChild(textSpan);
+      div.title = `${templateText} (${casingValue})`;
+
+      div.onclick = () => {
+        templateEl.textContent = templateText;
+        highlightTemplate();
+        setCasingRadio(casingValue);
+      };
+      historyList.appendChild(div);
+    });
+  }
+
   document.getElementById("rename").onclick = () => {
-    const textbox = document.getElementById("template");
-    const template = textbox.value;
+    const template = templateEl.textContent;
     const casingNode = document.querySelector('input[name="casing"]:checked');
     const casing = casingNode ? casingNode.value : 'PascalCase';
 
