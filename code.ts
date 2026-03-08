@@ -1,30 +1,40 @@
 const HISTORY_KEY = "renameLayersFromChildren"
 
-figma.showUI(__html__, { width: 320, height: 440 });
+figma.showUI(__html__, { width: 320, height: 540 });
 
 figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
-  console.log(history)
-  figma.ui.postMessage({ type: 'init-history', history: history || [] });
+  const savedCasing = figma.root.getPluginData('casing') || 'PascalCase';
+  figma.ui.postMessage({ type: 'init', history: history || [], casing: savedCasing });
 });
 
-function toPascalCase(str: string): string {
-  // Convert camelCase to words first using regex
+function applyCasing(str: string, casing: string): string {
   const spaced = str.replace(/([a-z])([A-Z])/g, "$1 $2");
-  // Match only alphanumeric sequences as words
   const words = spaced.match(/[a-zA-Z0-9]+/g) || [];
-  return words.map(word => {
-    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-  }).join('');
+  if (words.length === 0) return '';
+
+  console.log(`Applying ${casing}`)
+  if (casing === 'PascalCase') {
+    return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join('');
+  } else if (casing === 'camelCase') {
+    return words.map((w, i) => i === 0 ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join('');
+  } else if (casing === 'kebab-case') {
+    return words.map(w => w.toLowerCase()).join('-');
+  } else if (casing === 'snake_case') {
+    return words.map(w => w.toLowerCase()).join('_');
+  }
+  return str;
 }
 
-figma.ui.onmessage = (msg: { type: string, template?: string }) => {
+figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string }) => {
   if (msg.type === 'cancel') {
     figma.closePlugin();
+    return;
   }
 
   // msg.type is definitely `rename-layers`.
-  // CHANGE when you add more commands.
   const template = msg.template;
+  const casing = msg.casing || 'PascalCase';
+  figma.root.setPluginData('casing', casing);
   if (!template) {
     figma.notify("Please enter a template.");
     return;
@@ -73,7 +83,7 @@ figma.ui.onmessage = (msg: { type: string, template?: string }) => {
         return childNode.name;
       } else if (prop === 'content') {
         if (childNode.type === 'TEXT') {
-          return toPascalCase((childNode as TextNode).characters);
+          return applyCasing((childNode as TextNode).characters, casing);
         } else {
           allFound = false;
           return fullMatch;
@@ -97,15 +107,13 @@ figma.ui.onmessage = (msg: { type: string, template?: string }) => {
 
   figma.notify(`Renamed ${modifiedCount} layers.`);
 
-  console.log(`Saving log to ${HISTORY_KEY}... 1`)
-
   figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
-
-    console.log(`Saving log to ${HISTORY_KEY}... 2`)
-
     let newHistory = Array.isArray(history) ? history : [];
-    newHistory = newHistory.filter(h => h !== template);
-    newHistory.unshift(template);
+    newHistory = newHistory.filter(h => {
+      if (typeof h === 'string') return h !== template;
+      return h.template !== template;
+    });
+    newHistory.unshift({ template, casing });
     if (newHistory.length > 5) {
       newHistory = newHistory.slice(0, 5);
     }
