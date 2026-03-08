@@ -331,7 +331,7 @@
       .replace(/>/g, "&gt;");
 
     html = html.replace(/\{([^}]+)\}/g, '<span class="hl-bracket">{</span><span class="hl-layer">$1</span><span class="hl-bracket">}</span>');
-    html = html.replace(/\.(content|layer)\b/gi, '<span class="hl-prop">.$1</span>');
+    html = html.replace(/\.(content|layer)/gi, '<span class="hl-prop">.$1</span>');
 
     templateEl.innerHTML = html;
     setCaretPosition(templateEl, caretOffset);
