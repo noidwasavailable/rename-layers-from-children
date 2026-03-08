@@ -2,9 +2,39 @@ const HISTORY_KEY = "renameLayersFromChildren"
 
 figma.showUI(__html__, { width: 320, height: 540 });
 
+function getAvailableLayers() {
+  const selection = figma.currentPage.selection;
+  const layersMap = new Map<string, string>(); // name -> type
+
+  for (const node of selection) {
+    if ('findAll' in node) {
+      const descendants = node.findAll(() => true);
+      for (const d of descendants) {
+        if (!layersMap.has(d.name)) {
+          layersMap.set(d.name, d.type);
+        }
+      }
+    }
+  }
+  
+  return Array.from(layersMap.entries()).map(([name, type]) => ({ name, type }));
+}
+
 figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
   const savedCasing = figma.root.getPluginData('casing') || 'PascalCase';
-  figma.ui.postMessage({ type: 'init', history: history || [], casing: savedCasing });
+  figma.ui.postMessage({ 
+    type: 'init', 
+    history: history || [], 
+    casing: savedCasing,
+    availableLayers: getAvailableLayers()
+  });
+});
+
+figma.on('selectionchange', () => {
+  figma.ui.postMessage({
+    type: 'update-layers',
+    availableLayers: getAvailableLayers()
+  });
 });
 
 function applyCasing(str: string, casing: string): string {
