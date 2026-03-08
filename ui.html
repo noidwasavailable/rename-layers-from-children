@@ -81,25 +81,54 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    height: 150px;
+    height: 190px;
     overflow-y: auto;
   }
 
   .history-item {
-    font-size: 11px;
+    display: flex;
+    align-items: center;
+    font-size: 12px;
     font-family: "SFMono-Regular", Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
-    padding: 6px;
+    padding: 8px;
     background: #f5f5f5;
     border-radius: 4px;
     cursor: pointer;
     color: #333;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .history-item:hover {
     background: #e5e5e5;
+  }
+
+  .segmented-control {
+    display: flex;
+    background: #f5f5f5;
+    border-radius: 6px;
+    padding: 2px;
+    margin-bottom: 24px;
+  }
+
+  .segmented-control label {
+    flex: 1;
+    text-align: center;
+    padding: 6px 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #888;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s;
+  }
+
+  .segmented-control input[type="radio"] {
+    display: none;
+  }
+
+  .segmented-control input[type="radio"]:checked+label {
+    background: #fff;
+    color: #333;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   }
 
   .version-declaration {
@@ -111,13 +140,31 @@
 <h2>Rename Layers From Children</h2>
 <p class="description">
   Rename selected layers using their children's data. <br />
-  Use <code>{Layer Name}.content</code> to get a text layer's text in PascalCase.<br />
+  Use <code>{Layer Name}.content</code> to get a text layer's text.<br />
   Use <code>{Layer Name}.layer</code> to get the layer's name.
 </p>
 <div class="input-row">
   <input id="template" type="text" value="{card-cost}.content_{card-name}.content"
     placeholder="e.g. {Card Cost}.content" />
 </div>
+
+<div class="input-row">
+  <div class="history-title" style="margin-bottom: 8px;">Text Content Casing</div>
+  <div class="segmented-control">
+    <input type="radio" id="pascal" name="casing" value="PascalCase" checked>
+    <label for="pascal">PascalCase</label>
+
+    <input type="radio" id="camel" name="casing" value="camelCase">
+    <label for="camel">camelCase</label>
+
+    <input type="radio" id="kebab" name="casing" value="kebab-case">
+    <label for="kebab">kebab-case</label>
+
+    <input type="radio" id="snake" name="casing" value="snake_case">
+    <label for="snake">snake_case</label>
+  </div>
+</div>
+
 <div class="actions">
   <button id="cancel">Cancel</button>
   <button id="rename">Rename</button>
@@ -131,13 +178,22 @@
 </div>
 
 <div class="version-declaration">
-  v0.2
+  v0.3
 </div>
 
 <script>
+  function setCasingRadio(casingValue) {
+    const radio = document.querySelector(`input[name="casing"][value="${casingValue}"]`);
+    if (radio) radio.checked = true;
+  }
+
   window.onmessage = (event) => {
     const msg = event.data.pluginMessage;
-    if (msg.type === 'init-history') {
+    if (msg.type === 'init') {
+      if (msg.casing) {
+        setCasingRadio(msg.casing);
+      }
+
       const historyList = document.getElementById('history-list');
       historyList.innerHTML = '';
 
@@ -145,13 +201,36 @@
       if (history.length === 0) {
         historyList.innerHTML = '<div style="font-size: 12px; color: #888; padding: 6px 0;">No template history yet.</div>';
       } else {
-        history.forEach(templateText => {
+        history.forEach(item => {
+          const templateText = typeof item === 'string' ? item : item.template;
+          const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
+
           const div = document.createElement('div');
           div.className = 'history-item';
-          div.textContent = templateText;
-          div.title = templateText;
+
+          const badge = document.createElement('span');
+          badge.style.background = '#e5e5e5';
+          badge.style.color = '#555';
+          badge.style.padding = '2px 4px';
+          badge.style.borderRadius = '3px';
+          badge.style.fontSize = '12px';
+          badge.style.marginRight = '6px';
+          badge.style.flexShrink = '0';
+          badge.textContent = casingValue;
+
+          const textSpan = document.createElement('span');
+          textSpan.textContent = templateText;
+          textSpan.style.whiteSpace = 'nowrap';
+          textSpan.style.overflow = 'hidden';
+          textSpan.style.textOverflow = 'ellipsis';
+
+          div.appendChild(badge);
+          div.appendChild(textSpan);
+          div.title = `${templateText} (${casingValue})`;
+
           div.onclick = () => {
             document.getElementById('template').value = templateText;
+            setCasingRadio(casingValue);
           };
           historyList.appendChild(div);
         });
@@ -162,8 +241,11 @@
   document.getElementById("rename").onclick = () => {
     const textbox = document.getElementById("template");
     const template = textbox.value;
+    const casingNode = document.querySelector('input[name="casing"]:checked');
+    const casing = casingNode ? casingNode.value : 'PascalCase';
+
     parent.postMessage(
-      { pluginMessage: { type: "rename-layers", template } },
+      { pluginMessage: { type: "rename-layers", template, casing } },
       "*"
     );
   };
