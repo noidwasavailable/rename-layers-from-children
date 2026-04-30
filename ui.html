@@ -268,7 +268,7 @@
 </div>
 
 <div class="version-declaration">
-  v0.4
+  v0.5
 </div>
 
 <script>
@@ -518,7 +518,7 @@
       }
 
       availableLayers = msg.availableLayers || [];
-      
+
       renderHistoryList(msg.history || []);
 
       templateEl.focus();
@@ -537,8 +537,8 @@
         highlightTemplate();
       }
       return;
-    } 
-    
+    }
+
     history.forEach((item, index) => {
       const templateText = typeof item === 'string' ? item : item.template;
       const casingValue = typeof item === 'string' ? 'PascalCase' : item.casing;
