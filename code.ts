@@ -16,15 +16,15 @@ function getAvailableLayers() {
       }
     }
   }
-  
+
   return Array.from(layersMap.entries()).map(([name, type]) => ({ name, type }));
 }
 
 figma.clientStorage.getAsync(HISTORY_KEY).then(history => {
   const savedCasing = figma.root.getPluginData('casing') || 'PascalCase';
-  figma.ui.postMessage({ 
-    type: 'init', 
-    history: history || [], 
+  figma.ui.postMessage({
+    type: 'init',
+    history: history || [],
     casing: savedCasing,
     availableLayers: getAvailableLayers()
   });
@@ -42,7 +42,6 @@ function applyCasing(str: string, casing: string): string {
   const words = spaced.match(/[a-zA-Z0-9]+/g) || [];
   if (words.length === 0) return '';
 
-  console.log(`Applying ${casing}`)
   if (casing === 'PascalCase') {
     return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join('');
   } else if (casing === 'camelCase') {
@@ -77,9 +76,9 @@ function buildDescendantsMap(node: SceneNode & ChildrenMixin, requiredLayers: Se
 }
 
 function renameNode(
-  node: SceneNode, 
-  template: string, 
-  descendantsMap: Map<string, SceneNode>, 
+  node: SceneNode,
+  template: string,
+  descendantsMap: Map<string, SceneNode>,
   casing: string
 ): boolean {
   let allFound = true;
@@ -92,10 +91,14 @@ function renameNode(
 
     if (prop === 'layer') {
       return childNode.name;
-    } else if (prop === 'content') {
+    }
+    if (prop === 'content') {
       if (childNode.type === 'TEXT') {
         return applyCasing((childNode as TextNode).characters, casing);
-      } else {
+      }
+      else if (childNode.type === "TEXT_PATH") {
+        return applyCasing((childNode as TextPathNode).characters, casing);
+     } else {
         allFound = false;
         return fullMatch;
       }
@@ -137,7 +140,7 @@ figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string })
   const template = msg.template;
   const casing = msg.casing || 'PascalCase';
   figma.root.setPluginData('casing', casing);
-  
+
   if (!template) {
     figma.notify("Please enter a template.");
     return;
@@ -157,7 +160,7 @@ figma.ui.onmessage = (msg: { type: string, template?: string, casing?: string })
 
     const descendantsMap = buildDescendantsMap(node, requiredLayers);
     const success = renameNode(node, template, descendantsMap, casing);
-    
+
     if (success) {
       modifiedCount++;
     } else {
